@@ -1,0 +1,13 @@
+[theme]
+base = "light"
+primaryColor = "#9e1b32"
+backgroundColor = "#fff7ec"
+secondaryBackgroundColor = "#f8ead8"
+textColor = "#2a1a12"
+font = "sans serif"
+
+[server]
+maxMessageSize = 50
+
+[browser]
+gatherUsageStats = false

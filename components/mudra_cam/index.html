@@ -1,0 +1,306 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --maroon: #5b0e2d; --crimson: #9e1b32; --saffron: #f2a33a; --gold: #d4a017;
+    --cream: #fff7ec; --ink: #2a1a12; --pass: #2e7d4f; --fail: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; font-family: Poppins, sans-serif; color: var(--ink); }
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 22px; overflow: hidden;
+    background: radial-gradient(circle at 50% 40%, #3a0b1f, #1a0610);
+    border: 3px solid var(--gold); box-shadow: 0 12px 30px rgba(91, 14, 45, .25);
+  }
+  video, canvas.still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  video.mirror, canvas.still.mirror { transform: scaleX(-1); }
+  canvas.still { display: none; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; padding: 18px; color: var(--cream);
+  }
+  .overlay.dim { background: rgba(26, 6, 16, .62); }
+  .hidden { display: none !important; }
+  h2 { font-family: 'Cormorant Garamond', serif; font-size: 30px; margin: 0 0 6px; color: var(--saffron); }
+  p { margin: 4px 0 14px; font-size: 14px; opacity: .92; max-width: 420px; }
+  button {
+    font-family: Poppins, sans-serif; font-weight: 600; font-size: 15px; border: 0; cursor: pointer;
+    padding: 11px 26px; border-radius: 999px; color: #fff;
+    background: linear-gradient(135deg, var(--saffron), var(--crimson));
+    box-shadow: 0 6px 16px rgba(158, 27, 50, .35); transition: transform .15s;
+  }
+  button:hover { transform: translateY(-2px); }
+  button.ghost { background: rgba(255, 247, 236, .14); box-shadow: none; border: 1px solid rgba(255,247,236,.5); }
+  .count {
+    width: 150px; height: 150px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-family: 'Cormorant Garamond', serif; font-size: 96px; font-weight: 700; color: #fff;
+    background: radial-gradient(circle, rgba(158,27,50,.55), rgba(91,14,45,.25));
+    border: 4px solid var(--saffron); animation: pulse 1s ease-out infinite;
+    text-shadow: 0 4px 18px rgba(0,0,0,.4);
+  }
+  @keyframes pulse { 0% { transform: scale(1.15); opacity: .4 } 25% { transform: scale(1); opacity: 1 } 100% { transform: scale(.94) } }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .flash.go { animation: flash .5s ease-out; }
+  @keyframes flash { 0% { opacity: .9 } 100% { opacity: 0 } }
+  .top {
+    position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between;
+    align-items: center; gap: 8px; pointer-events: none;
+  }
+  .chip {
+    pointer-events: auto; background: rgba(26,6,16,.6); color: var(--cream); border: 1px solid rgba(212,160,23,.6);
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; backdrop-filter: blur(4px);
+  }
+  .chip.btn { cursor: pointer; }
+  .speaking .bars { display: inline-flex; gap: 2px; margin-right: 6px; vertical-align: middle; }
+  .bars i { width: 3px; height: 10px; background: var(--saffron); border-radius: 2px; animation: eq .8s infinite ease-in-out; }
+  .bars i:nth-child(2) { animation-delay: .15s } .bars i:nth-child(3) { animation-delay: .3s }
+  @keyframes eq { 0%,100% { transform: scaleY(.3) } 50% { transform: scaleY(1) } }
+  .guide {
+    position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 3/4; transform: translate(-50%, -50%);
+    border: 2px dashed rgba(242,163,58,.55); border-radius: 40% 40% 30% 30%; pointer-events: none;
+  }
+  .verdict {
+    font-family: 'Cormorant Garamond', serif; font-size: 64px; font-weight: 700; letter-spacing: 4px;
+    padding: 4px 36px; border-radius: 18px; color: #fff; animation: pop .5s cubic-bezier(.2,1.6,.4,1);
+  }
+  .verdict.pass { background: linear-gradient(135deg, #3fa266, var(--pass)); }
+  .verdict.fail { background: linear-gradient(135deg, #d9534f, var(--fail)); }
+  @keyframes pop { 0% { transform: scale(.4); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+  .score { font-size: 15px; margin: 10px 0 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .spinner {
+    width: 54px; height: 54px; border-radius: 50%; border: 5px solid rgba(255,247,236,.25);
+    border-top-color: var(--saffron); animation: spin 1s linear infinite; margin-bottom: 12px;
+  }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  @media (max-width: 480px) {
+    .count { width: 110px; height: 110px; font-size: 70px; }
+    .verdict { font-size: 46px; }
+    h2 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <video id="video" class="mirror" autoplay playsinline muted></video>
+  <canvas id="still" class="still mirror"></canvas>
+  <div class="guide hidden" id="guide"></div>
+  <div class="flash" id="flash"></div>
+
+  <div class="top">
+    <span class="chip hidden" id="status"></span>
+    <span class="chip btn hidden" id="flip" title="Switch camera">⟲ Switch camera</span>
+  </div>
+
+  <div class="overlay dim" id="intro">
+    <h2>Ready to dance?</h2>
+    <p>Allow camera access. For each mudra I'll read out its name and description, then count down from <b id="cdn">5</b> and take a photo of your hand.</p>
+    <button id="startBtn">Enable camera &amp; begin</button>
+  </div>
+  <div class="overlay hidden" id="speakBox">
+    <div style="flex:1"></div>
+    <div class="row" style="margin-bottom:6px"><button class="ghost" id="skipBtn">Skip narration ▶</button></div>
+  </div>
+  <div class="overlay hidden" id="countBox"><div class="count" id="count">5</div></div>
+  <div class="overlay dim hidden" id="busyBox"><div class="spinner"></div><p>Checking your hand posture…</p></div>
+  <div class="overlay dim hidden" id="resultBox">
+    <div class="verdict" id="verdict">PASS</div>
+    <div class="score" id="scoreText"></div>
+    <div class="row">
+      <button class="ghost hidden" id="retryBtn">↺ Retake photo</button>
+      <button id="nextBtn">Next mudra →</button>
+    </div>
+  </div>
+  <div class="overlay dim hidden" id="errorBox">
+    <h2>Camera unavailable</h2>
+    <p id="errorText"></p>
+    <button id="errRetry">Try again</button>
+  </div>
+</div>
+
+<script>
+// ---- Minimal Streamlit component protocol (no build step needed) ----
+const Streamlit = {
+  send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data || {}), "*"); },
+  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
+  setHeight(h) { this.send("streamlit:setFrameHeight", { height: h }); },
+  setValue(v) { this.send("streamlit:setComponentValue", { value: v, dataType: "json" }); },
+};
+
+const $ = (id) => document.getElementById(id);
+const video = $("video"), still = $("still");
+const boxes = ["intro", "speakBox", "countBox", "busyBox", "resultBox", "errorBox"];
+function show(id) { boxes.forEach(b => $(b).classList.toggle("hidden", b !== id)); }
+function status(html) { const s = $("status"); s.innerHTML = html || ""; s.classList.toggle("hidden", !html); }
+
+let args = {};
+let stream = null, facing = "user", started = false;
+let currentIdx = null, phase = "idle", resultShownFor = null, runToken = 0;
+
+// ---------- Camera ----------
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false,
+  });
+  video.srcObject = stream;
+  video.classList.toggle("mirror", facing === "user");
+  still.classList.toggle("mirror", facing === "user");
+  await video.play().catch(() => {});
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  $("flip").classList.toggle("hidden", devices.filter(d => d.kind === "videoinput").length < 2);
+}
+
+function captureFrame() {
+  const w = video.videoWidth, h = video.videoHeight;
+  const scale = Math.min(1, 960 / Math.max(w, h));
+  still.width = Math.round(w * scale); still.height = Math.round(h * scale);
+  still.getContext("2d").drawImage(video, 0, 0, still.width, still.height);
+  still.style.display = "block";
+  return still.toDataURL("image/jpeg", 0.88);
+}
+function liveView() { still.style.display = "none"; }
+
+// ---------- Speech & sound ----------
+let audioCtx = null;
+function beep(freq, dur) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.type = "sine";
+    g.gain.setValueAtTime(0.25, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function pickVoice() {
+  const voices = speechSynthesis.getVoices();
+  return voices.find(v => /en-IN/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang)) || null;
+}
+
+// Speak text sentence by sentence (long utterances get cut off in Chrome).
+function speak(text, token) {
+  return new Promise(resolve => {
+    if (!("speechSynthesis" in window) || !text) return resolve();
+    speechSynthesis.cancel();
+    const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
+    const voice = pickVoice();
+    let i = 0, done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(safety); resolve(); } };
+    const words = text.split(/\s+/).length;
+    const safety = setTimeout(finish, (words / 2.2 + 4) * 1000);
+    const next = () => {
+      if (token !== runToken || i >= parts.length) return finish();
+      const u = new SpeechSynthesisUtterance(parts[i++].trim());
+      if (voice) u.voice = voice;
+      u.rate = 0.95; u.pitch = 1;
+      u.onend = next; u.onerror = next;
+      speechSynthesis.speak(u);
+    };
+    next();
+  });
+}
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// ---------- Assessment flow ----------
+let skipNarration = null;
+async function runMudra(withNarration) {
+  const token = ++runToken;
+  liveView();
+  $("guide").classList.remove("hidden");
+  if (withNarration && args.speech) {
+    show("speakBox");
+    status(`<span class="speaking"><span class="bars"><i></i><i></i><i></i></span></span>Listening: ${args.name}`);
+    await Promise.race([speak(args.speech, token), new Promise(r => (skipNarration = r))]);
+    speechSynthesis.cancel();
+    if (token !== runToken) return;
+  }
+  status(`Show <b>${args.name}</b>`);
+  show("countBox");
+  const total = args.countdown || 5;
+  for (let n = total; n >= 1; n--) {
+    if (token !== runToken) return;
+    $("count").textContent = n;
+    $("count").style.animation = "none"; void $("count").offsetWidth; $("count").style.animation = "";
+    beep(660, 0.12);
+    await sleep(1000);
+  }
+  if (token !== runToken) return;
+  beep(1200, 0.25);
+  const flash = $("flash"); flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
+  const image = captureFrame();
+  $("guide").classList.add("hidden");
+  phase = "busy"; show("busyBox"); status("");
+  Streamlit.setValue({ type: "capture", idx: currentIdx, image, nonce: `${Date.now()}-${Math.random()}` });
+}
+
+function showResult(r) {
+  phase = "result"; resultShownFor = currentIdx; status("");
+  const v = $("verdict");
+  if (r.status === "nohand") {
+    v.textContent = "NO HAND"; v.className = "verdict fail";
+    $("scoreText").textContent = "I couldn't see your hand. Move it into the frame with good light and retake.";
+    $("retryBtn").classList.remove("hidden");
+    $("nextBtn").textContent = "Skip (counts as fail) →";
+    speak("I could not see your hand. Please retake the photo.", runToken);
+  } else {
+    v.textContent = r.passed ? "PASS" : "FAIL";
+    v.className = "verdict " + (r.passed ? "pass" : "fail");
+    $("scoreText").textContent = `Similarity ${Math.round(r.score)}%` + (r.passed ? "" : (r.closest && r.closest !== args.name ? ` · looked closest to ${r.closest}` : ""));
+    $("retryBtn").classList.add("hidden");
+    $("nextBtn").textContent = args.is_last ? "See my results →" : "Next mudra →";
+    beep(r.passed ? 880 : 220, 0.35);
+    speak(r.passed ? `Pass! Well done. ${args.name}.` : `Fail. Keep practising ${args.name}.`, runToken);
+  }
+  show("resultBox");
+}
+
+function onRender(a) {
+  args = a || {};
+  $("cdn").textContent = args.countdown || 5;
+  if (!started) return;
+  if (args.idx !== currentIdx) {
+    currentIdx = args.idx; resultShownFor = null; phase = "running";
+    runMudra(true);
+  } else if (args.result && resultShownFor !== currentIdx && phase === "busy") {
+    showResult(args.result);
+  }
+}
+
+$("startBtn").onclick = async () => {
+  // A user gesture here unlocks camera, speech and audio for the rest of the session.
+  beep(1, 0.01);
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {}
+  try {
+    await startCamera();
+  } catch (e) {
+    $("errorText").textContent = "Please allow camera access in your browser (the page must be served over HTTPS). " + (e && e.message ? `(${e.message})` : "");
+    show("errorBox"); return;
+  }
+  started = true; currentIdx = null; onRender(args);
+};
+$("errRetry").onclick = () => $("startBtn").onclick();
+$("skipBtn").onclick = () => { if (skipNarration) skipNarration(); };
+$("retryBtn").onclick = () => { phase = "running"; resultShownFor = null; runMudra(false); };
+$("nextBtn").onclick = () => {
+  runToken++; speechSynthesis.cancel();
+  phase = "waiting"; show(null); status("Loading next mudra…");
+  Streamlit.setValue({ type: "next", idx: currentIdx, nonce: `${Date.now()}-${Math.random()}` });
+};
+$("flip").onclick = async () => { facing = facing === "user" ? "environment" : "user"; try { await startCamera(); } catch (e) {} };
+
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "streamlit:render") onRender(e.data.args);
+});
+new ResizeObserver(() => Streamlit.setHeight(document.body.scrollHeight + 4)).observe(document.body);
+Streamlit.ready();
+Streamlit.setHeight(document.body.scrollHeight + 4);
+</script>
+</body>
+</html>
