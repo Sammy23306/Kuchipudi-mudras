@@ -335,7 +335,14 @@ def page_assess() -> None:
         )
         if st.button("Start assessment", type="primary"):
             with st.spinner("Preparing the reference mudras (first time only)…"):
-                refs = get_references()
+                try:
+                    refs = get_references()
+                except Exception as exc:  # e.g. missing system library on the server
+                    st.error(
+                        "The hand-tracking engine could not start, so the assessment is unavailable. "
+                        f"Details: {type(exc).__name__}: {exc}"
+                    )
+                    return
             pool = [m.id for m in MUDRAS if refs.get(m.name)]
             ss.assess = {"ids": random.sample(pool, min(ASSESS_COUNT, len(pool))), "i": 0, "results": {}, "nonce": None}
             st.rerun()
