@@ -103,7 +103,10 @@
   </div>
   <div class="overlay hidden" id="speakBox">
     <div style="flex:1"></div>
-    <div class="row" style="margin-bottom:6px"><button class="ghost" id="skipBtn">Skip narration ▶</button></div>
+    <div class="row" style="margin-bottom:6px">
+      <button class="hidden" id="playBtn">🔊 Play narration</button>
+      <button class="ghost" id="skipBtn">Skip narration ▶</button>
+    </div>
   </div>
   <div class="overlay hidden" id="countBox"><div class="count" id="count">5</div></div>
   <div class="overlay dim hidden" id="busyBox"><div class="spinner"></div><p>Checking your hand posture…</p></div>
@@ -178,35 +181,84 @@ function beep(freq, dur) {
   } catch (e) {}
 }
 
-function pickVoice() {
-  const voices = speechSynthesis.getVoices();
-  return voices.find(v => /en-IN/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang)) || null;
-}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// Speak text sentence by sentence (long utterances get cut off in Chrome).
-function speak(text, token) {
+// Voices load asynchronously in Chrome/Edge; wait briefly for the list.
+function waitForVoices() {
   return new Promise(resolve => {
-    if (!("speechSynthesis" in window) || !text) return resolve();
-    speechSynthesis.cancel();
-    const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
-    const voice = pickVoice();
-    let i = 0, done = false;
-    const finish = () => { if (!done) { done = true; clearTimeout(safety); resolve(); } };
-    const words = text.split(/\s+/).length;
-    const safety = setTimeout(finish, (words / 2.2 + 4) * 1000);
-    const next = () => {
-      if (token !== runToken || i >= parts.length) return finish();
-      const u = new SpeechSynthesisUtterance(parts[i++].trim());
-      if (voice) u.voice = voice;
-      u.rate = 0.95; u.pitch = 1;
-      u.onend = next; u.onerror = next;
-      speechSynthesis.speak(u);
-    };
-    next();
+    if (speechSynthesis.getVoices().length) return resolve();
+    const t = setTimeout(resolve, 1500);
+    speechSynthesis.addEventListener("voiceschanged", () => { clearTimeout(t); resolve(); }, { once: true });
   });
 }
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Prefer voices installed on the device: "online" voices can stay silent.
+function pickVoice() {
+  const en = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  const local = en.filter(v => v.localService);
+  return local.find(v => /en-IN/i.test(v.lang)) || local.find(v => /en-(US|GB)/i.test(v.lang)) || local[0]
+    || en.find(v => /en-IN/i.test(v.lang)) || en[0] || null;
+}
+
+let speechRetry = null;  // restarts narration from the current sentence (used by the Play button)
+
+// Speak text sentence by sentence (long utterances get cut off in Chrome).
+// `onStall` is called if the browser never starts speaking, e.g. because it blocked audio.
+async function speak(text, token, onStall) {
+  if (!("speechSynthesis" in window) || !text) return;
+  if (speechSynthesis.speaking || speechSynthesis.pending) {
+    speechSynthesis.cancel();
+    await sleep(150);  // Chrome drops an utterance queued right after cancel()
+  }
+  await waitForVoices();
+  if (token !== runToken) return;
+  const parts = text.match(/[^.!?]+[.!?]*/g) || [text];
+  const voice = pickVoice();
+
+  return new Promise(resolve => {
+    let i = 0, done = false, started = false, timer = null, stallTimer = null;
+    const finish = () => {
+      if (done) return;
+      done = true; clearTimeout(timer); clearTimeout(stallTimer); speechRetry = null; resolve();
+    };
+    const watchStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => { if (!started && onStall) onStall(); }, 2500);
+    };
+    const sayPart = () => {
+      clearTimeout(timer);
+      if (token !== runToken || i >= parts.length) return finish();
+      const sentence = parts[i].trim();
+      const u = new SpeechSynthesisUtterance(sentence);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "en-IN"; }
+      u.rate = 0.95; u.pitch = 1; u.volume = 1;
+      u.onstart = () => { started = true; clearTimeout(stallTimer); hidePlay(); };
+      u.onend = () => { i++; sayPart(); };
+      u.onerror = (e) => {
+        if (e.error === "interrupted" || e.error === "canceled") return;
+        if (!started) { if (onStall) onStall(); return; }
+        i++; sayPart();
+      };
+      // If a sentence's end event never fires, move on once it has had time to finish.
+      timer = setTimeout(() => { if (started) { i++; sayPart(); } }, (sentence.split(/\s+/).length / 1.8 + 5) * 1000);
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    };
+    speechRetry = () => {
+      started = false;
+      speechSynthesis.cancel();
+      setTimeout(() => { sayPart(); watchStall(); }, 150);
+    };
+    sayPart();
+    watchStall();
+  });
+}
+
+function showPlay() {
+  $("playBtn").classList.remove("hidden");
+  status("🔇 Narration didn't start. Tap <b>Play narration</b>, and check your sound is on");
+}
+function hidePlay() { $("playBtn").classList.add("hidden"); }
 
 // ---------- Assessment flow ----------
 let skipNarration = null;
@@ -217,7 +269,9 @@ async function runMudra(withNarration) {
   if (withNarration && args.speech) {
     show("speakBox");
     status(`<span class="speaking"><span class="bars"><i></i><i></i><i></i></span></span>Listening: ${args.name}`);
-    await Promise.race([speak(args.speech, token), new Promise(r => (skipNarration = r))]);
+    hidePlay();
+    await Promise.race([speak(args.speech, token, showPlay), new Promise(r => (skipNarration = r))]);
+    hidePlay();
     speechSynthesis.cancel();
     if (token !== runToken) return;
   }
@@ -276,7 +330,8 @@ function onRender(a) {
 $("startBtn").onclick = async () => {
   // A user gesture here unlocks camera, speech and audio for the rest of the session.
   beep(1, 0.01);
-  try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {}
+  // Speak a short, nearly silent word inside the click: an empty string does not unlock speech everywhere.
+  try { const u = new SpeechSynthesisUtterance("ready"); u.volume = 0.01; speechSynthesis.speak(u); } catch (e) {}
   try {
     await startCamera();
   } catch (e) {
@@ -287,6 +342,7 @@ $("startBtn").onclick = async () => {
 };
 $("errRetry").onclick = () => $("startBtn").onclick();
 $("skipBtn").onclick = () => { if (skipNarration) skipNarration(); };
+$("playBtn").onclick = () => { if (speechRetry) { status(`<span class="speaking"><span class="bars"><i></i><i></i><i></i></span></span>Listening: ${args.name}`); speechRetry(); } };
 $("retryBtn").onclick = () => { phase = "running"; resultShownFor = null; runMudra(false); };
 $("nextBtn").onclick = () => {
   runToken++; speechSynthesis.cancel();
